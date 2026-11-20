@@ -167,6 +167,31 @@ public class PeerManagerTest {
   }
 
   @Test
+  public void getPeersExcludesDisconnectedPeers() {
+    PeerManagerStateResetter.reset();
+    Channel live = new Channel();
+    Channel closed = new Channel();
+    InetSocketAddress liveAddress = new InetSocketAddress("127.0.0.2", 10001);
+    InetSocketAddress closedAddress = new InetSocketAddress("127.0.0.3", 10001);
+    ReflectUtils.setFieldValue(live, "inetSocketAddress", liveAddress);
+    ReflectUtils.setFieldValue(live, "inetAddress", liveAddress.getAddress());
+    ReflectUtils.setFieldValue(closed, "inetSocketAddress", closedAddress);
+    ReflectUtils.setFieldValue(closed, "inetAddress", closedAddress.getAddress());
+
+    PeerConnection livePeer = new PeerConnection();
+    PeerConnection closedPeer = new PeerConnection();
+    ApplicationContext ctx = mock(ApplicationContext.class);
+    Mockito.when(ctx.getBean(PeerConnection.class)).thenReturn(livePeer, closedPeer);
+    PeerManager.add(ctx, live);
+    PeerManager.add(ctx, closed);
+    ReflectUtils.setFieldValue(closed, "isDisconnect", true);
+
+    Assert.assertEquals(Collections.singletonList(livePeer), PeerManager.getPeers());
+    PeerManager.remove(live);
+    PeerManager.remove(closed);
+  }
+
+  @Test
   public void timedOutSameAddressPeerDoesNotRemoveItsSurvivor() throws Exception {
     PeerManagerStateResetter.reset();
     InetSocketAddress address = new InetSocketAddress("127.0.0.2", 10001);
