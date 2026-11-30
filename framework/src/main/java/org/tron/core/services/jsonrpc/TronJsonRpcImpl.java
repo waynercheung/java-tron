@@ -514,8 +514,7 @@ public class TronJsonRpcImpl implements TronJsonRpc, Closeable {
 
   @Override
   public boolean isListening() {
-    int activeConnectCount = nodeInfoService.getNodeInfo().getActiveConnectCount();
-    return activeConnectCount >= 1;
+    return PeerManager.getActivePeersCount().get() >= 1;
   }
 
   @Override
@@ -1137,8 +1136,7 @@ public class TronJsonRpcImpl implements TronJsonRpc, Closeable {
 
   @Override
   public String getPeerCount() {
-    // return the peer list count
-    return ByteArray.toJsonHex(nodeInfoService.getNodeInfo().getPeerList().size());
+    return ByteArray.toJsonHex(PeerManager.getPeers().size());
   }
 
   @Override
