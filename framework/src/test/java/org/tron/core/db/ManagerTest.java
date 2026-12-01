@@ -30,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +59,7 @@ import org.tron.common.exit.ExitManagerTestUtil;
 import org.tron.common.logsfilter.EventPluginLoader;
 import org.tron.common.logsfilter.capsule.BlockFilterCapsule;
 import org.tron.common.logsfilter.capsule.BlockLogTriggerCapsule;
+import org.tron.common.logsfilter.capsule.FilterTriggerCapsule;
 import org.tron.common.logsfilter.capsule.LogsFilterCapsule;
 import org.tron.common.logsfilter.capsule.TransactionLogTriggerCapsule;
 import org.tron.common.logsfilter.capsule.TriggerCapsule;
@@ -2201,6 +2203,100 @@ public class ManagerTest extends BaseMethodTest {
         hasBlockFilterCapsule(queue, b1));
     Assert.assertTrue("reorg: new canonical block B2 must reach the FULL block-filter stream",
         hasBlockFilterCapsule(queue, b2));
+  }
+
+  @Test
+  public void solidityFilterShouldPostPendingBlocksWhenSolidifiedNumIsUnchangedV0()
+      throws Exception {
+    checkSolidityFilterAfterForkSwitch(0);
+  }
+
+  @Test
+  public void solidityFilterShouldPostPendingBlocksWhenSolidifiedNumIsUnchangedV1()
+      throws Exception {
+    checkSolidityFilterAfterForkSwitch(1);
+  }
+
+  /**
+   * A fork switch can advance the solidified number (4 -> 7) without running blockTrigger, so
+   * lastUsedSolidityNum stays at 4. The next block must post 5..7 even if it leaves the
+   * solidified number at 7.
+   */
+  private void checkSolidityFilterAfterForkSwitch(int eventVersion) throws Exception {
+    CommonParameter parameter = CommonParameter.getInstance();
+    boolean fullEnabled = parameter.jsonRpcHttpFullNodeEnable;
+    boolean solidityEnabled = parameter.jsonRpcHttpSolidityNodeEnable;
+    Field instanceField = EventPluginLoader.class.getDeclaredField("instance");
+    instanceField.setAccessible(true);
+    EventPluginLoader originalLoader = (EventPluginLoader) instanceField.get(null);
+    EventPluginLoader mockLoader = installMockLoader();
+    when(mockLoader.getVersion()).thenReturn(eventVersion);
+    parameter.jsonRpcHttpFullNodeEnable = false;
+    parameter.jsonRpcHttpSolidityNodeEnable = true;
+    try {
+      Map<Long, BlockCapsule> blocks = new HashMap<>();
+      for (long num = 5; num <= 8; num++) {
+        Block.Builder builder = Block.newBuilder().setBlockHeader(Protocol.BlockHeader
+            .newBuilder().setRawData(Protocol.BlockHeader.raw.newBuilder().setNumber(num)));
+        if (num == 7) {
+          builder.addTransactions(new TransactionCapsule(TransferContract.newBuilder()
+              .setOwnerAddress(ByteString.copyFrom(new byte[21]))
+              .setToAddress(ByteString.copyFrom(new byte[21]))
+              .setAmount(1L).build(), ContractType.TransferContract).getInstance());
+        }
+        BlockCapsule block = new BlockCapsule(builder.build());
+        dbManager.getBlockStore().put(block.getBlockId().getBytes(), block);
+        dbManager.getBlockIndexStore().put(ByteArray.fromLong(num),
+            new BytesCapsule(block.getBlockId().getBytes()));
+        blocks.put(num, block);
+      }
+      FilterCapsuleQueue queue = context.getBean(FilterCapsuleQueue.class);
+      BlockCapsule head = blocks.get(8L);
+
+      ReflectUtils.setFieldValue(dbManager, "lastUsedSolidityNum", 4L);
+      long posted = queue.stream().count();
+      dbManager.blockTrigger(head, 7, 7);
+      List<FilterTriggerCapsule> first =
+          queue.stream().skip(posted).collect(Collectors.toList());
+      Assert.assertEquals(Arrays.asList(
+          blocks.get(5L).getBlockId().toString(),
+          blocks.get(6L).getBlockId().toString(),
+          blocks.get(7L).getBlockId().toString()), solidifiedBlockHashes(first));
+      List<LogsFilterCapsule> logs = first.stream()
+          .filter(c -> c instanceof LogsFilterCapsule)
+          .map(c -> (LogsFilterCapsule) c)
+          .collect(Collectors.toList());
+      Assert.assertEquals(1, logs.size());
+      Assert.assertEquals(7L, logs.get(0).getBlockNumber());
+      Assert.assertTrue(logs.get(0).isSolidified());
+      Assert.assertFalse(logs.get(0).isRemoved());
+
+      posted = queue.stream().count();
+      dbManager.blockTrigger(head, 7, 7);
+      Assert.assertEquals(posted, queue.stream().count());
+
+      dbManager.blockTrigger(head, 7, 8);
+      Assert.assertEquals(Collections.singletonList(blocks.get(8L).getBlockId().toString()),
+          solidifiedBlockHashes(queue.stream().skip(posted).collect(Collectors.toList())));
+
+      ReflectUtils.setFieldValue(dbManager, "lastUsedSolidityNum", -1L);
+      posted = queue.stream().count();
+      dbManager.blockTrigger(head, 8, 8);
+      Assert.assertEquals(posted, queue.stream().count());
+    } finally {
+      parameter.jsonRpcHttpFullNodeEnable = fullEnabled;
+      parameter.jsonRpcHttpSolidityNodeEnable = solidityEnabled;
+      restoreLoader(originalLoader);
+    }
+  }
+
+  private List<String> solidifiedBlockHashes(List<FilterTriggerCapsule> capsules) {
+    return capsules.stream()
+        .filter(c -> c instanceof BlockFilterCapsule)
+        .map(c -> (BlockFilterCapsule) c)
+        .filter(BlockFilterCapsule::isSolidified)
+        .map(BlockFilterCapsule::getBlockHash)
+        .collect(Collectors.toList());
   }
 
   /**

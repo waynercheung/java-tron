@@ -2276,7 +2276,8 @@ public class Manager {
   }
 
   private void postSolidityFilter(final long oldSolidNum, final long latestSolidifiedBlockNumber) {
-    if (oldSolidNum >= latestSolidifiedBlockNumber) {
+    long previousSolidNum = lastUsedSolidityNum < 0 ? oldSolidNum : lastUsedSolidityNum;
+    if (previousSolidNum >= latestSolidifiedBlockNumber) {
       return;
     }
 
@@ -2392,8 +2393,9 @@ public class Manager {
 
   // Post the FULL-stream block and logs filters for each block of the new canonical branch
   // (oldest-first). Must be kept in sync with the FULL-filter section of blockTrigger.
-  // Solidity filters are intentionally not posted here: solidification events for these
-  // blocks arrive later, when postSolidityFilter runs against the then-canonical chain.
+  // Solidity filters are not posted here: the next blockTrigger posts every block from
+  // lastUsedSolidityNum + 1 up to the latest solidified block, even if that block itself
+  // does not advance solidification.
   // Re-emit the per-block subscription events for a newly-applied fork branch after a chain
   // reorg: JSON-RPC block/logs filters and event-subscribe block/transaction triggers. The
   // fork-switch path returns before blockTrigger() runs, so without this these forward events
