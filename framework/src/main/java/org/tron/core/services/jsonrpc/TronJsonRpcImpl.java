@@ -1328,8 +1328,10 @@ public class TronJsonRpcImpl implements TronJsonRpc, Closeable {
       throw new JsonRpcInternalException(errString);
     }
 
-    String jsonString = Util.printTransaction(trxExtBuilder.build().getTransaction(),
-        args.isVisible());
+    Transaction transaction = trxExtBuilder.build().getTransaction();
+    String jsonString = args.isVisible()
+        ? Util.printCreateTransaction(transaction, true)
+        : Util.printTransaction(transaction, false);
     TransactionJson transactionJson = new TransactionJson();
     transactionJson.setTransaction(JSONObject.outboundParseObject(jsonString));
 
