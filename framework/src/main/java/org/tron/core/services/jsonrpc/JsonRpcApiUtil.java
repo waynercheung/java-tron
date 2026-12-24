@@ -27,6 +27,7 @@ import org.tron.common.utils.DecodeUtil;
 import org.tron.common.utils.Sha256Hash;
 import org.tron.common.utils.StringUtil;
 import org.tron.core.Wallet;
+import org.tron.core.db2.core.Chainbase;
 import org.tron.core.exception.jsonrpc.JsonRpcInvalidParamsException;
 import org.tron.core.exception.jsonrpc.JsonRpcPrunedHistoryException;
 import org.tron.protos.Protocol.Block;
@@ -658,6 +659,10 @@ public class JsonRpcApiUtil {
       return resolveEarliestBlockNum(wallet);
     }
     if (FINALIZED_STR.equalsIgnoreCase(tag)) {
+      // every block the solidity view serves is solidified, so its head is the finalized block
+      if (wallet.getCursor() == Chainbase.Cursor.SOLIDITY) {
+        return wallet.getHeadBlockNum();
+      }
       return wallet.getSolidBlockNum();
     }
     if (PENDING_STR.equalsIgnoreCase(tag)) {

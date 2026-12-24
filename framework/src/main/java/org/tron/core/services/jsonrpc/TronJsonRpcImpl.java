@@ -454,11 +454,14 @@ public class TronJsonRpcImpl implements TronJsonRpc, Closeable {
   }
 
   /**
-   * Validates a block number or tag without reading a block. Returns null for "latest".
+   * Validates a block number or tag without reading a block. Returns null for "latest", and for
+   * "finalized" on the solidity view, where both select the head block of the view.
    */
   private Long parseBlockSelector(String blockNumOrTag) throws JsonRpcInvalidParamsException {
     if (JsonRpcApiUtil.isBlockTag(blockNumOrTag)) {
-      if (LATEST_STR.equalsIgnoreCase(blockNumOrTag)) {
+      if (LATEST_STR.equalsIgnoreCase(blockNumOrTag)
+          || (FINALIZED_STR.equalsIgnoreCase(blockNumOrTag)
+          && wallet.getCursor() == Chainbase.Cursor.SOLIDITY)) {
         return null;
       }
       return JsonRpcApiUtil.parseBlockTag(blockNumOrTag, wallet);
