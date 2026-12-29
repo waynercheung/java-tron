@@ -49,6 +49,7 @@ import org.tron.protos.contract.ExchangeContract.ExchangeTransactionContract;
 import org.tron.protos.contract.ExchangeContract.ExchangeWithdrawContract;
 import org.tron.protos.contract.ShieldContract.ShieldedTransferContract;
 import org.tron.protos.contract.SmartContractOuterClass.ClearABIContract;
+import org.tron.protos.contract.SmartContractOuterClass.CreateSmartContract;
 import org.tron.protos.contract.SmartContractOuterClass.TriggerSmartContract;
 import org.tron.protos.contract.SmartContractOuterClass.UpdateEnergyLimitContract;
 import org.tron.protos.contract.SmartContractOuterClass.UpdateSettingContract;
@@ -296,6 +297,10 @@ public class JsonRpcApiUtil {
           break;
         case FreezeBalanceContract:
           amount = contractParameter.unpack(FreezeBalanceContract.class).getFrozenBalance();
+          break;
+        case CreateSmartContract:
+          amount = contractParameter.unpack(CreateSmartContract.class).getNewContract()
+              .getCallValue();
           break;
         case TriggerSmartContract:
           amount = contractParameter.unpack(TriggerSmartContract.class).getCallValue();
