@@ -1147,7 +1147,7 @@ public class TronJsonRpcImpl implements TronJsonRpc, Closeable {
       return false;
     }
 
-    long startingBlockNum = nodeInfoService.getNodeInfo().getBeginSyncNum();
+    long startingBlockNum = manager.fetchSyncBeginNumber();
     Block nowBlock = wallet.getNowBlock();
     long currentBlockNum = nowBlock.getBlockHeader().getRawData().getNumber();
     long diff = (System.currentTimeMillis()

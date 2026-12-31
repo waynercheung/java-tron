@@ -2,6 +2,7 @@ package org.tron.core.jsonrpc;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -17,8 +18,6 @@ import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.MockedStatic;
-import org.tron.common.entity.NodeInfo;
-import org.tron.common.entity.PeerInfo;
 import org.tron.common.utils.ByteArray;
 import org.tron.core.Wallet;
 import org.tron.core.db.Manager;
@@ -52,9 +51,10 @@ public class EthSyncingStatusTest {
     peerManager.when(PeerManager::getPeers).thenAnswer(invocation -> new ArrayList<>(peers));
 
     nodeInfoService = mock(NodeInfoService.class);
-    when(nodeInfoService.getNodeInfo()).thenAnswer(invocation -> buildNodeInfo());
     wallet = mock(Wallet.class);
-    tronJsonRpc = new TronJsonRpcImpl(nodeInfoService, wallet, mock(Manager.class));
+    Manager manager = mock(Manager.class);
+    when(manager.fetchSyncBeginNumber()).thenReturn(BEGIN_SYNC_NUM);
+    tronJsonRpc = new TronJsonRpcImpl(nodeInfoService, wallet, manager);
     server = new JsonRpcBasicServer(MAPPER, tronJsonRpc, TronJsonRpc.class);
     setHead(System.currentTimeMillis() - 60_000L);
   }
@@ -98,6 +98,7 @@ public class EthSyncingStatusTest {
     long highest = ByteArray.jsonHexToLong(result.get("highestBlock").asText());
     Assert.assertTrue(highest >= HEAD_NUM + (before - headTimestamp) / BLOCK_INTERVAL_MS);
     Assert.assertTrue(highest <= HEAD_NUM + (after - headTimestamp) / BLOCK_INTERVAL_MS);
+    verifyNoInteractions(nodeInfoService);
   }
 
   @Test
@@ -122,18 +123,7 @@ public class EthSyncingStatusTest {
   private void addPeer(TronState state) {
     PeerConnection peer = mock(PeerConnection.class);
     when(peer.getTronState()).thenReturn(state);
-    when(peer.isNeedSyncFromPeer()).thenReturn(state != TronState.SYNC_COMPLETED);
     peers.add(peer);
-  }
-
-  private NodeInfo buildNodeInfo() {
-    List<PeerInfo> peerInfos = new ArrayList<>();
-    for (PeerConnection peer : PeerManager.getPeers()) {
-      PeerInfo peerInfo = new PeerInfo();
-      peerInfo.setNeedSyncFromPeer(peer.isNeedSyncFromPeer());
-      peerInfos.add(peerInfo);
-    }
-    return new NodeInfo().setPeerList(peerInfos).setBeginSyncNum(BEGIN_SYNC_NUM);
   }
 
   private JsonNode ethSyncing() throws Exception {
