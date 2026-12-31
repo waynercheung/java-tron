@@ -229,6 +229,12 @@ public class CommonParameter {
   @Getter
   @Setter
   public long maxConnectionAgeInMillis;
+  @Getter
+  @Setter
+  public long maxConnectionAgeGraceInMillis;
+  @Getter
+  @Setter
+  public long rpcRequestReceiveTimeoutInMillis;
   // Refers to RPC (gRPC) max message size; see httpMaxMessageSize / jsonRpcMaxMessageSize
   // below for the HTTP / JSON-RPC counterparts.
   @Getter

@@ -128,6 +128,12 @@ node {
     secondsPerWindow = 5
     # Idle connection timeout (ms). 0 = no limit.
     maxConnectionIdleInMillis = 60000
+    # Connection max age (ms). 0 = no limit.
+    maxConnectionAgeInMillis = 3600000
+    # Time (ms) that calls in progress get to finish at max age. 0 = no limit.
+    maxConnectionAgeGraceInMillis = 60000
+    # Time (ms) allowed for receiving a unary request. 0 = no limit.
+    requestReceiveTimeoutInMillis = 30000
     # Minimum active connections required before broadcasting transactions.
     minEffectiveConnection = 1
   }

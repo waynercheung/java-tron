@@ -535,6 +535,8 @@ public class Args extends CommonParameter {
     PARAMETER.rpcSecondsPerWindow = rpc.getSecondsPerWindow();
     PARAMETER.maxConnectionIdleInMillis = rpc.getMaxConnectionIdleInMillis();
     PARAMETER.maxConnectionAgeInMillis = rpc.getMaxConnectionAgeInMillis();
+    PARAMETER.maxConnectionAgeGraceInMillis = rpc.getMaxConnectionAgeGraceInMillis();
+    PARAMETER.rpcRequestReceiveTimeoutInMillis = rpc.getRequestReceiveTimeoutInMillis();
     PARAMETER.maxMessageSize = rpc.getMaxMessageSize();
     PARAMETER.maxHeaderListSize = rpc.getMaxHeaderListSize();
     PARAMETER.isRpcReflectionServiceEnable = rpc.isReflectionService();

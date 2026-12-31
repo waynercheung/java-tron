@@ -226,7 +226,9 @@ public class NodeConfig {
         DEFAULT_MAX_CONCURRENT_CALLS_PER_CONNECTION;
     private int flowControlWindow = 1048576;
     private long maxConnectionIdleInMillis = 60000L;
-    private long maxConnectionAgeInMillis = 0;
+    private long maxConnectionAgeInMillis = 3600000L;
+    private long maxConnectionAgeGraceInMillis = 60000L;
+    private long requestReceiveTimeoutInMillis = 30000L;
     private int maxMessageSize = 4194304;
     private int maxHeaderListSize = 8192;
     private int maxRstStream = DEFAULT_MAX_RST_STREAM;
@@ -446,6 +448,20 @@ public class NodeConfig {
     }
     if (rpc.maxConnectionAgeInMillis == 0) {
       rpc.maxConnectionAgeInMillis = Long.MAX_VALUE;
+    }
+    if (rpc.maxConnectionAgeGraceInMillis < 0) {
+      throw new TronError("node.rpc.maxConnectionAgeGraceInMillis must be non-negative, got: "
+          + rpc.maxConnectionAgeGraceInMillis, PARAMETER_INIT);
+    }
+    if (rpc.maxConnectionAgeGraceInMillis == 0) {
+      rpc.maxConnectionAgeGraceInMillis = Long.MAX_VALUE;
+    }
+    if (rpc.requestReceiveTimeoutInMillis < 0) {
+      throw new TronError("node.rpc.requestReceiveTimeoutInMillis must be non-negative, got: "
+          + rpc.requestReceiveTimeoutInMillis, PARAMETER_INIT);
+    }
+    if (rpc.requestReceiveTimeoutInMillis == 0) {
+      rpc.requestReceiveTimeoutInMillis = Long.MAX_VALUE;
     }
 
     // validateSignThreadNum: 0 = auto-detect

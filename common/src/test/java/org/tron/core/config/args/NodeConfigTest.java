@@ -133,10 +133,10 @@ public class NodeConfigTest {
     assertEquals(NodeConfig.RpcConfig.DEFAULT_MAX_CONCURRENT_CALLS_PER_CONNECTION,
         rpc.getMaxConcurrentCallsPerConnection());
     assertEquals(1048576, rpc.getFlowControlWindow());
-    // reference.conf recommends 60000 for idle; age stays 0 in
-    // reference.conf, which postProcess maps to Long.MAX_VALUE.
     assertEquals(60000L, rpc.getMaxConnectionIdleInMillis());
-    assertEquals(9223372036854775807L, rpc.getMaxConnectionAgeInMillis());
+    assertEquals(3600000L, rpc.getMaxConnectionAgeInMillis());
+    assertEquals(60000L, rpc.getMaxConnectionAgeGraceInMillis());
+    assertEquals(30000L, rpc.getRequestReceiveTimeoutInMillis());
     assertEquals(4194304, rpc.getMaxMessageSize());
     assertEquals(8192, rpc.getMaxHeaderListSize());
     assertEquals(NodeConfig.RpcConfig.DEFAULT_MAX_RST_STREAM, rpc.getMaxRstStream());
@@ -181,10 +181,13 @@ public class NodeConfigTest {
     // Legacy semantic preserved: an explicit 0 for idle/age means unlimited
     // (Long.MAX_VALUE). reference.conf recommends 60000 for idle instead.
     Config config = withRef(
-        "node { rpc { maxConnectionIdleInMillis = 0, maxConnectionAgeInMillis = 0 } }");
+        "node { rpc { maxConnectionIdleInMillis = 0, maxConnectionAgeInMillis = 0, "
+            + "maxConnectionAgeGraceInMillis = 0, requestReceiveTimeoutInMillis = 0 } }");
     NodeConfig nc = NodeConfig.fromConfig(config);
     assertEquals(Long.MAX_VALUE, nc.getRpc().getMaxConnectionIdleInMillis());
     assertEquals(Long.MAX_VALUE, nc.getRpc().getMaxConnectionAgeInMillis());
+    assertEquals(Long.MAX_VALUE, nc.getRpc().getMaxConnectionAgeGraceInMillis());
+    assertEquals(Long.MAX_VALUE, nc.getRpc().getRequestReceiveTimeoutInMillis());
   }
 
   @Test
@@ -194,6 +197,10 @@ public class NodeConfigTest {
             "node.rpc.maxConnectionIdleInMillis must be non-negative, got: -1"},
         {"node { rpc { maxConnectionAgeInMillis = -1 } }",
             "node.rpc.maxConnectionAgeInMillis must be non-negative, got: -1"},
+        {"node { rpc { maxConnectionAgeGraceInMillis = -1 } }",
+            "node.rpc.maxConnectionAgeGraceInMillis must be non-negative, got: -1"},
+        {"node { rpc { requestReceiveTimeoutInMillis = -1 } }",
+            "node.rpc.requestReceiveTimeoutInMillis must be non-negative, got: -1"},
     };
     for (String[] c : cases) {
       Config config = withRef(c[0]);

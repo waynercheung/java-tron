@@ -43,6 +43,7 @@ public abstract class RpcService extends AbstractService {
 
   private Server apiServer;
   private ExecutorService executorService;
+  private RequestReceiveTimeout requestReceiveTimeout;
   protected String executorName;
 
   @Autowired
@@ -86,6 +87,11 @@ public abstract class RpcService extends AbstractService {
           this.executorService, this.executorName);
       this.executorService = null;
     }
+
+    if (this.requestReceiveTimeout != null) {
+      this.requestReceiveTimeout.close();
+      this.requestReceiveTimeout = null;
+    }
   }
 
   @Override
@@ -112,10 +118,20 @@ public abstract class RpcService extends AbstractService {
         .flowControlWindow(parameter.getFlowControlWindow())
         .maxConnectionIdle(parameter.getMaxConnectionIdleInMillis(), TimeUnit.MILLISECONDS)
         .maxConnectionAge(parameter.getMaxConnectionAgeInMillis(), TimeUnit.MILLISECONDS)
+        .maxConnectionAgeGrace(
+            parameter.getMaxConnectionAgeGraceInMillis(), TimeUnit.MILLISECONDS)
         .maxInboundMessageSize(parameter.getMaxMessageSize())
         .maxHeaderListSize(parameter.getMaxHeaderListSize())
         .maxRstFramesPerWindow(
             parameter.getRpcMaxRstStream(), parameter.getRpcSecondsPerWindow());
+
+    long requestReceiveTimeoutMillis = parameter.getRpcRequestReceiveTimeoutInMillis();
+    if (requestReceiveTimeoutMillis > 0 && requestReceiveTimeoutMillis != Long.MAX_VALUE) {
+      this.requestReceiveTimeout = new RequestReceiveTimeout(
+          requestReceiveTimeoutMillis, this.executorName + "-request-timeout");
+      serverBuilder.addStreamTracerFactory(this.requestReceiveTimeout);
+      serverBuilder.intercept(this.requestReceiveTimeout);
+    }
 
     if (parameter.isRpcReflectionServiceEnable()) {
       serverBuilder.addService(ProtoReflectionService.newInstance());
