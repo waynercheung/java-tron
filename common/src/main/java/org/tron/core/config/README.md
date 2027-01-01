@@ -70,8 +70,15 @@ node {
     # Connection being idle for longer than which will be gracefully terminated
     maxConnectionIdleInMillis = 60000
 
-    # Connection lasting longer than which will be gracefully terminated
-    # maxConnectionAgeInMillis =
+    # Connection lasting longer than which will be gracefully terminated; 0 = no limit
+    # maxConnectionAgeInMillis = 3600000
+
+    # Time that calls in progress get to finish once a connection reaches its max age;
+    # 0 = no limit
+    # maxConnectionAgeGraceInMillis = 60000
+
+    # Time allowed for receiving the request of a single-request call; 0 = no limit
+    # requestReceiveTimeoutInMillis = 30000
 
     # The maximum message size allowed to be received on the server, default 4MB
     # maxMessageSize =
@@ -85,6 +92,15 @@ node {
 > **Upgrade note:** `maxConcurrentCallsPerConnection = 0` previously disabled the limit.
 > It now selects the secure default of 100. Configure an explicit positive value if a node
 > requires more than 100 concurrent calls on one connection.
+
+> **Upgrade note:** `maxConnectionAgeInMillis` now defaults to 3600000 (one hour)
+> instead of no limit, and `maxConnectionAgeGraceInMillis` (60000) and
+> `requestReceiveTimeoutInMillis` (30000) are new. A connection receives `GOAWAY`
+> after about one hour (grpc applies a jitter of +/-10%); standard gRPC clients reconnect
+> transparently. A call still running 60 seconds after that is cancelled, which also applies
+> to nodes that already configure a finite max age. A call whose request is not completely
+> received within 30 seconds is cancelled. Set a key to `0` to restore the previous
+> unlimited behavior.
 
 > **Upgrade note:** `maxRstStream = 0` and `secondsPerWindow = 0` no longer disable
 > RST_STREAM flood protection. Each zero independently falls back to its secure default

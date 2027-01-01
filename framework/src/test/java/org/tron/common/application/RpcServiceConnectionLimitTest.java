@@ -2,7 +2,6 @@ package org.tron.common.application;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 import com.google.protobuf.Empty;
@@ -12,23 +11,34 @@ import io.grpc.ManagedChannel;
 import io.grpc.Metadata;
 import io.grpc.MethodDescriptor;
 import io.grpc.Server;
+import io.grpc.ServerCall;
+import io.grpc.ServerCallHandler;
+import io.grpc.ServerInterceptor;
 import io.grpc.ServerServiceDefinition;
 import io.grpc.Status;
 import io.grpc.netty.NettyChannelBuilder;
 import io.grpc.netty.NettyServerBuilder;
 import io.grpc.protobuf.ProtoUtils;
 import io.grpc.stub.ClientCalls;
+import io.grpc.stub.ServerCallStreamObserver;
 import io.grpc.stub.ServerCalls;
 import io.grpc.stub.StreamObserver;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.tron.common.parameter.CommonParameter;
 import org.tron.core.config.args.Args;
 import org.tron.core.config.args.NodeConfig;
@@ -42,6 +52,10 @@ public class RpcServiceConnectionLimitTest {
       MethodDescriptor.MethodType.UNARY, "Unary");
   private static final MethodDescriptor<Empty, Empty> STREAM = method(
       MethodDescriptor.MethodType.BIDI_STREAMING, "Stream");
+  private static final MethodDescriptor<Empty, Empty> SERVER_STREAM = method(
+      MethodDescriptor.MethodType.SERVER_STREAMING, "ServerStream");
+  private static final MethodDescriptor<Empty, Empty> WATCH = method(
+      MethodDescriptor.MethodType.UNARY, "Watch");
 
   private CommonParameter parameter;
   private long previousMaxConnectionIdle;
@@ -57,6 +71,9 @@ public class RpcServiceConnectionLimitTest {
   private int previousSecondsPerWindow;
   private boolean previousReflectionServiceEnable;
 
+  private final CompletableFuture<Void> watchStarted = new CompletableFuture<>();
+  private final CompletableFuture<Boolean> watchCancelled = new CompletableFuture<>();
+  private ServerInterceptor outerInterceptor;
   private TestRpcService rpcService;
   private Server server;
   private ManagedChannel channel;
@@ -125,7 +142,94 @@ public class RpcServiceConnectionLimitTest {
 
     CompletableFuture<Status> closed = startCall(UNARY);
 
-    assertNotEquals(Status.Code.OK, closed.get(5, TimeUnit.SECONDS).getCode());
+    assertEquals(Status.Code.CANCELLED, closed.get(5, TimeUnit.SECONDS).getCode());
+  }
+
+  @Test
+  public void shouldCancelServerStreamingCallWhoseRequestIsNeverCompleted() throws Exception {
+    parameter.setRpcRequestReceiveTimeoutInMillis(TIMEOUT_MILLIS);
+    startServer();
+
+    CompletableFuture<Status> closed = startCall(SERVER_STREAM);
+
+    assertEquals(Status.Code.CANCELLED, closed.get(5, TimeUnit.SECONDS).getCode());
+  }
+
+  @Test
+  public void shouldNotCancelCompletedRequestsWaitingForCallExecutor() throws Exception {
+    parameter.setRpcRequestReceiveTimeoutInMillis(TIMEOUT_MILLIS);
+    parameter.setRpcThreadNum(1);
+    startServer();
+
+    List<Future<Empty>> responses = new ArrayList<>();
+    for (int i = 0; i < 3; i++) {
+      responses.add(ClientCalls.futureUnaryCall(
+          channel.newCall(UNARY, CallOptions.DEFAULT), Empty.getDefaultInstance()));
+    }
+
+    for (Future<Empty> response : responses) {
+      assertEquals(Empty.getDefaultInstance(), response.get(10, TimeUnit.SECONDS));
+    }
+  }
+
+  @Test
+  public void shouldNotCountTimeSpentInOuterInterceptor() throws Exception {
+    parameter.setRpcRequestReceiveTimeoutInMillis(TIMEOUT_MILLIS);
+    outerInterceptor = new ServerInterceptor() {
+      @Override
+      public <ReqT, RespT> ServerCall.Listener<ReqT> interceptCall(ServerCall<ReqT, RespT> call,
+          Metadata headers, ServerCallHandler<ReqT, RespT> next) {
+        sleep(HANDLER_MILLIS);
+        return next.startCall(call, headers);
+      }
+    };
+    startServer();
+
+    Empty response = ClientCalls.blockingUnaryCall(
+        channel, SERVER_STREAM, CallOptions.DEFAULT, Empty.getDefaultInstance());
+
+    assertEquals(Empty.getDefaultInstance(), response);
+  }
+
+  @Test
+  public void shouldReportClientCancellationToHandler() throws Exception {
+    parameter.setRpcRequestReceiveTimeoutInMillis(TIMEOUT_MILLIS);
+    startServer();
+
+    ClientCall<Empty, Empty> call = channel.newCall(WATCH, CallOptions.DEFAULT);
+    ClientCalls.futureUnaryCall(call, Empty.getDefaultInstance());
+    watchStarted.get(5, TimeUnit.SECONDS);
+    call.cancel("test", null);
+
+    assertTrue(watchCancelled.get(5, TimeUnit.SECONDS));
+  }
+
+  @Test
+  public void shouldInstallTimeoutOnlyForFinitePositiveValue() throws Exception {
+    long[] values = {0L, Long.MAX_VALUE, 60_000L};
+    boolean[] expected = {false, false, true};
+    for (int i = 0; i < values.length; i++) {
+      parameter.setRpcRequestReceiveTimeoutInMillis(values[i]);
+      TestRpcService service = new TestRpcService();
+      service.newServerBuilder();
+      Object installed = ReflectionTestUtils.getField(service, "requestReceiveTimeout");
+      service.innerStop();
+      assertEquals("value " + values[i], expected[i], installed != null);
+    }
+  }
+
+  @Test
+  public void shouldStopSchedulerOnInnerStop() throws Exception {
+    parameter.setRpcRequestReceiveTimeoutInMillis(60_000L);
+    TestRpcService service = new TestRpcService();
+    service.newServerBuilder();
+    Object timeout = ReflectionTestUtils.getField(service, "requestReceiveTimeout");
+    ExecutorService scheduler =
+        (ExecutorService) ReflectionTestUtils.getField(timeout, "scheduler");
+
+    service.innerStop();
+
+    assertTrue(scheduler.isTerminated());
   }
 
   @Test
@@ -160,18 +264,23 @@ public class RpcServiceConnectionLimitTest {
 
   @Test
   public void shouldCloseConnectionWithUnfinishedCallAfterAgeAndGrace() throws Exception {
-    parameter.setMaxConnectionAgeInMillis(TIMEOUT_MILLIS);
+    // grpc does not accept a max age below one second
+    parameter.setMaxConnectionAgeInMillis(1000);
     parameter.setMaxConnectionAgeGraceInMillis(TIMEOUT_MILLIS);
     startServer();
 
     CompletableFuture<Status> closed = startCall(STREAM);
 
-    assertNotEquals(Status.Code.OK, closed.get(5, TimeUnit.SECONDS).getCode());
+    assertEquals(Status.Code.UNAVAILABLE, closed.get(5, TimeUnit.SECONDS).getCode());
   }
 
   private void startServer() throws Exception {
     rpcService = new TestRpcService();
-    server = rpcService.newServerBuilder().addService(newService()).build().start();
+    NettyServerBuilder builder = rpcService.newServerBuilder().addService(newService());
+    if (outerInterceptor != null) {
+      builder.intercept(outerInterceptor);
+    }
+    server = builder.build().start();
     channel = NettyChannelBuilder.forAddress("127.0.0.1", server.getPort())
         .usePlaintext()
         .build();
@@ -203,16 +312,33 @@ public class RpcServiceConnectionLimitTest {
     throw new AssertionError("call was closed with " + closed.getNow(null));
   }
 
-  private static ServerServiceDefinition newService() {
+  private static void sleep(long millis) {
+    try {
+      Thread.sleep(millis);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  private ServerServiceDefinition newService() {
     return ServerServiceDefinition.builder(SERVICE_NAME)
         .addMethod(UNARY, ServerCalls.asyncUnaryCall((request, observer) -> {
-          try {
-            Thread.sleep(HANDLER_MILLIS);
-          } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-          }
+          sleep(HANDLER_MILLIS);
           observer.onNext(Empty.getDefaultInstance());
           observer.onCompleted();
+        }))
+        .addMethod(SERVER_STREAM, ServerCalls.asyncServerStreamingCall((request, observer) -> {
+          observer.onNext(Empty.getDefaultInstance());
+          observer.onCompleted();
+        }))
+        .addMethod(WATCH, ServerCalls.asyncUnaryCall((request, observer) -> {
+          ServerCallStreamObserver<Empty> call = (ServerCallStreamObserver<Empty>) observer;
+          watchStarted.complete(null);
+          long deadline = System.currentTimeMillis() + 3000;
+          while (!call.isCancelled() && System.currentTimeMillis() < deadline) {
+            sleep(10);
+          }
+          watchCancelled.complete(call.isCancelled());
         }))
         .addMethod(STREAM, ServerCalls.asyncBidiStreamingCall(
             observer -> new StreamObserver<Empty>() {
@@ -244,8 +370,12 @@ public class RpcServiceConnectionLimitTest {
 
   private static final class TestRpcService extends RpcService {
 
-    private TestRpcService() {
-      port = 0;
+    private TestRpcService() throws IOException {
+      // Not 0: the server binds the wildcard address, which can succeed on a port that another
+      // process holds on the loopback address only.
+      try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+        port = socket.getLocalPort();
+      }
       executorName = "rpc-limit-test";
     }
 

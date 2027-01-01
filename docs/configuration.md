@@ -132,7 +132,7 @@ node {
     maxConnectionAgeInMillis = 3600000
     # Time (ms) that calls in progress get to finish at max age. 0 = no limit.
     maxConnectionAgeGraceInMillis = 60000
-    # Time (ms) allowed for receiving a unary request. 0 = no limit.
+    # Time (ms) allowed for receiving the request of a single-request call. 0 = no limit.
     requestReceiveTimeoutInMillis = 30000
     # Minimum active connections required before broadcasting transactions.
     minEffectiveConnection = 1
@@ -143,6 +143,15 @@ node {
 > **Upgrade note:** `node.rpc.maxConcurrentCallsPerConnection = 0` previously meant no limit.
 > It now selects the secure default of 100. Configure an explicit positive value if a client
 > needs more than 100 concurrent calls on one connection.
+
+> **Upgrade note:** `node.rpc.maxConnectionAgeInMillis` now defaults to 3600000 (one hour)
+> instead of no limit, and `node.rpc.maxConnectionAgeGraceInMillis` (60000) and
+> `node.rpc.requestReceiveTimeoutInMillis` (30000) are new. A connection receives `GOAWAY`
+> after about one hour (grpc applies a jitter of +/-10%); standard gRPC clients reconnect
+> transparently. A call still running 60 seconds after that is cancelled, which also applies
+> to nodes that already configure a finite max age. A call whose request is not completely
+> received within 30 seconds is cancelled. Set a key to `0` to restore the previous
+> unlimited behavior.
 
 > **Upgrade note:** `node.rpc.maxRstStream = 0` and `node.rpc.secondsPerWindow = 0`
 > no longer disable RST_STREAM flood protection. Each zero independently falls back to its

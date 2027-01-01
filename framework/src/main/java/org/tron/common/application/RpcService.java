@@ -127,9 +127,10 @@ public abstract class RpcService extends AbstractService {
 
     long requestReceiveTimeoutMillis = parameter.getRpcRequestReceiveTimeoutInMillis();
     if (requestReceiveTimeoutMillis > 0 && requestReceiveTimeoutMillis != Long.MAX_VALUE) {
-      this.requestReceiveTimeout = new RequestReceiveTimeout(
-          requestReceiveTimeoutMillis, this.executorName + "-request-timeout");
+      this.requestReceiveTimeout = new RequestReceiveTimeout(requestReceiveTimeoutMillis,
+          this.executorService, this.executorName + "-request-timeout");
       serverBuilder.addStreamTracerFactory(this.requestReceiveTimeout);
+      // Registered first so that it is the innermost interceptor.
       serverBuilder.intercept(this.requestReceiveTimeout);
     }
 
